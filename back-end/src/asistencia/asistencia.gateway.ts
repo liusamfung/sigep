@@ -25,4 +25,8 @@ export class AsistenciaGateway implements OnGatewayInit {
   emitirCambioEstadoPabellon(payload: any) {
     this.server.emit('actualizacion-pabellon', payload);
   }
+
+  emitirAlerta(payload: any) {
+    this.server.emit('alerta-nueva', payload);
+  }
 }

@@ -1,74 +1,38 @@
-import { Component, OnInit, inject } from '@angular/core';
-import { AsistenciaService } from './services/asistencia.service';
-import { JsonPipe } from '@angular/common';
+import { Component, inject } from '@angular/core';
+import { RouterOutlet } from '@angular/router';
+import { ToastService } from './core/toast.service';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [JsonPipe],
+  imports: [RouterOutlet],
   template: `
-    <div class="p-6 max-w-xl mx-auto bg-white rounded-xl shadow-md space-y-4 mt-10">
-      <h1 class="text-xl font-bold text-gray-900">Panel de Verificación de Flujo</h1>
+    <router-outlet />
 
-      <div class="flex gap-4">
-        <button
-          (click)="simularMarcado()"
-          class="px-4 py-2 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 transition cursor-pointer"
+    <!-- Notificaciones (toasts) -->
+    <div class="fixed bottom-5 right-5 z-[100] flex flex-col gap-2.5 w-80 max-w-[calc(100vw-2.5rem)]">
+      @for (t of toast.toasts(); track t.id) {
+        <div
+          class="flex items-start gap-3 rounded-xl px-4 py-3 shadow-lg text-sm font-medium bg-white border-l-4"
+          [class.border-emerald-500]="t.tipo === 'exito'"
+          [class.border-red-500]="t.tipo === 'error'"
+          [class.border-sky-500]="t.tipo === 'info'"
         >
-          Simular Marcación (HTTP POST)
-        </button>
-      </div>
-
-      <div class="border-t border-gray-200 pt-4">
-        <h2 class="text-lg font-semibold text-gray-700 mb-2">Canal WebSockets en Tiempo Real:</h2>
-        @if (ultimoEvento) {
-          <div class="bg-emerald-50 border border-emerald-200 p-4 rounded-lg">
-            <span
-              class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 mb-2 animate-pulse"
-            >
-              Nuevo Evento Detectado
-            </span>
-            <pre
-              class="bg-gray-900 text-emerald-400 p-3 rounded text-xs overflow-x-auto font-mono"
-              >{{ ultimoEvento | json }}</pre
-            >
-          </div>
-        } @else {
-          <p
-            class="text-sm text-gray-500 italic bg-gray-50 p-4 rounded-lg border border-dashed border-gray-300"
+          <span
+            class="mt-0.5 shrink-0"
+            [class.text-emerald-600]="t.tipo === 'exito'"
+            [class.text-red-600]="t.tipo === 'error'"
+            [class.text-sky-600]="t.tipo === 'info'"
           >
-            Esperando emisiones desde el servidor NestJS... Coloca una huella o presiona el botón.
-          </p>
-        }
-      </div>
+            @if (t.tipo === 'exito') { ✓ } @else if (t.tipo === 'error') { ✕ } @else { ⓘ }
+          </span>
+          <span class="text-slate-700 flex-1">{{ t.texto }}</span>
+          <button (click)="toast.cerrar(t.id)" class="text-slate-400 hover:text-slate-600">✕</button>
+        </div>
+      }
     </div>
   `,
 })
-export class App implements OnInit {
-  private asistenciaService = inject(AsistenciaService);
-  ultimoEvento: any = null;
-
-  ngOnInit(): void {
-    // Sintonización del flujo asíncrono emitido por el Gateway
-    this.asistenciaService.escucharMarcaciones().subscribe({
-      next: (evento) => {
-        console.log('📥 Evento WebSocket interceptado en Angular:', evento);
-        this.ultimoEvento = evento;
-      },
-      error: (err) => console.error('❌ Error en el flujo de WebSockets:', err),
-    });
-  }
-
-  simularMarcado(): void {
-    const mockPayload = {
-      huellaToken: 'token_huella_juan',
-      lectorId: 'LECTOR-CELDA-A101',
-    };
-
-    // Envío del registro simulando al agente de hardware (Python)
-    this.asistenciaService.enviarMarcadoAsistencia(mockPayload).subscribe({
-      next: (res) => console.log('🚀 Respuesta HTTP POST exitosa:', res),
-      error: (err) => console.error('❌ Falló la petición HTTP POST:', err),
-    });
-  }
+export class App {
+  toast = inject(ToastService);
 }
