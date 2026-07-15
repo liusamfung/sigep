@@ -36,9 +36,10 @@ model Preso {
   nombre      String
   apellido    String
   estado      EstadoPreso  @default(ACTIVO) // Baja lógica (RF03)
-  huellaToken String?      @unique // Identificador biométrico único (RF07)
-  huellaTemplate String?   @db.Text // Plantilla biométrica capturada por el lector (base64)
-  foto        String?      @db.Text // Fotografía del interno (data URL base64)
+  huellaToken String?      @unique // Código exacto: SHA-256 de la imagen de huella (RF07/RF08)
+  huellaHash  String? // Hash perceptual (dHash 64 bits) para comparación por similitud
+  huellaImagen String?     @db.Text // Imagen de la huella dactilar (data URL base64)
+  foto        String?      @db.Text // Fotografía del rostro del interno (data URL base64)
   celdaId     String
   celda       Celda        @relation(fields: [celdaId], references: [id])
   asistencias Asistencia[]

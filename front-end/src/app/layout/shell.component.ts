@@ -100,6 +100,7 @@ export class ShellComponent implements OnInit, OnDestroy {
     { path: '/internos', label: 'Internos', grupo: 'Gestión', roles: [], icon: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM23 21v-2a4 4 0 0 0-3-3.87' },
     { path: '/pabellones', label: 'Pabellones y Celdas', grupo: 'Gestión', roles: GESTION_INTERNOS, icon: 'M3 21h18M6 21V7l6-4 6 4v14M10 9h.01M14 9h.01M10 13h.01M14 13h.01' },
     { path: '/personal', label: 'Personal', grupo: 'Gestión', roles: ADMIN_PERSONAL, icon: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' },
+    { path: '/verificacion', label: 'Verificar Huella', grupo: 'Control Biométrico', roles: [], icon: 'M12 4C7 4 3.5 7.5 3.5 12v4M12 7.5c-3 0-5 2-5 5v4.5M12 11c-1 0-1.5.8-1.5 2v5M20.5 12c0-4.5-3.5-8-8.5-8M16 12v3' },
     { path: '/horarios', label: 'Horarios', grupo: 'Operación', roles: [], icon: 'M12 22a10 10 0 100-20 10 10 0 000 20zM12 6v6l4 2' },
     { path: '/alertas', label: 'Alertas', grupo: 'Operación', roles: [], icon: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0' },
   ];

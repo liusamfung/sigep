@@ -3,6 +3,7 @@ import { InternosService } from './internos.service';
 import { CrearInternoDto } from './dto/crear-interno.dto';
 import { ActualizarInternoDto } from './dto/actualizar-interno.dto';
 import { RegistrarHuellaDto } from './dto/registrar-huella.dto';
+import { IdentificarHuellaDto } from './dto/identificar-huella.dto';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { GESTION_INTERNOS } from '../auth/roles.groups';
 
@@ -14,6 +15,12 @@ export class InternosController {
   @Get()
   listar(@Query('estado') estado?: string, @Query('q') q?: string) {
     return this.internos.listar(estado, q);
+  }
+
+  // Identificación por similitud (verificación de huella). Cualquier usuario autenticado.
+  @Post('identificar')
+  identificar(@Body() dto: IdentificarHuellaDto) {
+    return this.internos.identificar(dto.huellaHash);
   }
 
   // Expediente completo del interno.

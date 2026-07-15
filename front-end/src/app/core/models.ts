@@ -47,6 +47,7 @@ export interface Interno {
   apellido: string;
   estado: EstadoPreso;
   huellaToken?: string | null;
+  huellaImagen?: string | null; // imagen de la huella (solo en el expediente)
   foto?: string | null;
   celdaId: string;
   celda?: Celda;
@@ -112,11 +113,28 @@ export interface DashboardResumen {
   generadoEn: string;
 }
 
+// Resultado de procesar una imagen de huella (en el navegador).
 export interface CapturaHuella {
-  huellaToken: string;
-  huellaTemplate: string;
-  calidad: number;
-  simulado?: boolean;
+  huellaToken: string; // SHA-256 de la imagen → código único e irrepetible (match exacto)
+  huellaHash: string; // dHash perceptual → comparación por similitud
+  huellaImagen: string; // data URL de la imagen (para mostrar/guardar)
+  nombreArchivo: string;
+}
+
+// Resultado de identificar una huella por similitud.
+export interface IdentificacionResultado {
+  encontrado: boolean;
+  distancia: number | null;
+  similitud?: number;
+  interno?: {
+    id: string;
+    nombre: string;
+    apellido: string;
+    codigoUnico: string;
+    estado: string;
+    foto?: string | null;
+    celda?: { codigo: string; pabellon?: { nombre: string } | null } | null;
+  };
 }
 
 // Etiquetas legibles para los cargos.

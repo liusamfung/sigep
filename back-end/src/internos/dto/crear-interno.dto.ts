@@ -23,9 +23,13 @@ export class CrearInternoDto {
 
   @IsString()
   @IsOptional()
-  huellaTemplate?: string; // Plantilla biométrica en base64 capturada por el lector
+  huellaImagen?: string; // Imagen de la huella dactilar (data URL base64)
 
   @IsString()
   @IsOptional()
-  foto?: string; // Fotografía del interno (data URL base64)
+  huellaHash?: string; // Hash perceptual (dHash) para comparación por similitud
+
+  @IsString()
+  @IsOptional()
+  foto?: string; // Fotografía del rostro del interno (data URL base64)
 }

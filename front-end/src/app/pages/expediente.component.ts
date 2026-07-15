@@ -79,18 +79,25 @@ type Tab = 'datos' | 'biometria' | 'asistencias' | 'alertas';
                 </dl>
               }
               @case ('biometria') {
-                <div class="flex items-center gap-4 p-4 rounded-xl border" [class]="d.huellaToken ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'">
-                  <svg class="w-10 h-10" [class]="d.huellaToken ? 'text-emerald-600' : 'text-slate-400'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-                    <path d="M12 4C7 4 3.5 7.5 3.5 12v4M12 7.5c-3 0-5 2-5 5v4.5M12 11c-1 0-1.5.8-1.5 2v5M20.5 12c0-4.5-3.5-8-8.5-8M16 12v3" />
-                  </svg>
-                  <div>
+                <div class="flex gap-5">
+                  <div class="w-40 h-40 rounded-xl border grid place-items-center shrink-0 overflow-hidden"
+                    [class]="d.huellaImagen ? 'border-slate-200 bg-white' : 'border-dashed border-slate-200 bg-slate-50'">
+                    @if (d.huellaImagen) {
+                      <img [src]="d.huellaImagen" class="w-full h-full object-contain p-2" alt="huella" />
+                    } @else {
+                      <svg class="w-14 h-14 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M12 4C7 4 3.5 7.5 3.5 12v4M12 7.5c-3 0-5 2-5 5v4.5M12 11c-1 0-1.5.8-1.5 2v5M20.5 12c0-4.5-3.5-8-8.5-8M16 12v3" /></svg>
+                    }
+                  </div>
+                  <div class="flex-1 min-w-0">
                     <div class="font-semibold" [class]="d.huellaToken ? 'text-emerald-700' : 'text-slate-600'">
                       {{ d.huellaToken ? 'Identidad biométrica registrada' : 'Sin datos biométricos' }}
                     </div>
                     @if (d.huellaToken) {
-                      <div class="text-xs text-slate-500 mt-0.5 font-mono">token: {{ d.huellaToken }}</div>
+                      <p class="text-xs text-slate-500 mt-2">Código único e irrepetible (SHA-256 de la huella):</p>
+                      <p class="text-xs text-slate-700 mt-1 font-mono break-all bg-slate-50 border border-slate-100 rounded-lg p-2">{{ d.huellaToken }}</p>
+                      <p class="text-xs text-slate-400 mt-2">Al marcar asistencia con esta misma huella se genera este mismo código y el sistema lo reconoce.</p>
                     } @else {
-                      <div class="text-xs text-slate-500 mt-0.5">Aún no se ha capturado la huella de este interno.</div>
+                      <p class="text-sm text-slate-500 mt-2">Aún no se ha registrado la huella de este interno.</p>
                     }
                   </div>
                 </div>

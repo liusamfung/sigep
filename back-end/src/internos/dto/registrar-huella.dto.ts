@@ -7,5 +7,9 @@ export class RegistrarHuellaDto {
 
   @IsString()
   @IsOptional()
-  huellaTemplate?: string; // Plantilla biométrica en base64 (datos del lector)
+  huellaImagen?: string; // Imagen de la huella dactilar (data URL base64)
+
+  @IsString()
+  @IsOptional()
+  huellaHash?: string; // Hash perceptual (dHash) para comparación por similitud
 }

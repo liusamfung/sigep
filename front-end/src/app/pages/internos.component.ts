@@ -30,7 +30,7 @@ import { ExpedienteComponent } from './expediente.component';
       </div>
     </div>
 
-    <!-- Barra de búsqueda y filtros -->
+    <!-- Búsqueda y filtros -->
     <div class="bg-white rounded-xl border border-slate-200 p-3 mb-4 flex flex-wrap items-center gap-2">
       <div class="relative flex-1 min-w-56">
         <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4-4" /></svg>
@@ -85,9 +85,7 @@ import { ExpedienteComponent } from './expediente.component';
               <td class="px-4 py-2.5">
                 <span class="text-xs font-semibold px-2 py-0.5 rounded-full" [class]="i.estado === 'ACTIVO' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'">{{ i.estado }}</span>
               </td>
-              <td class="px-4 py-2.5 text-right text-slate-300">
-                <span class="text-xs text-[#4D8BF0] font-medium">Ver expediente ›</span>
-              </td>
+              <td class="px-4 py-2.5 text-right"><span class="text-xs text-[#4D8BF0] font-medium">Ver expediente ›</span></td>
             </tr>
           } @empty {
             <tr><td colspan="6" class="px-4 py-12 text-center text-slate-400">
@@ -108,7 +106,7 @@ import { ExpedienteComponent } from './expediente.component';
           </div>
 
           <div class="p-6 space-y-4">
-            <!-- Foto -->
+            <!-- Foto de rostro -->
             <div class="flex items-center gap-4">
               <div class="w-20 h-20 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 grid place-items-center shrink-0">
                 @if (fotoDataUrl()) { <img [src]="fotoDataUrl()" class="w-full h-full object-cover" alt="" /> }
@@ -118,7 +116,7 @@ import { ExpedienteComponent } from './expediente.component';
                 <input type="file" accept="image/*" (change)="onFoto($event)" hidden #fileInput />
                 <button (click)="fileInput.click()" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-medium text-slate-700">{{ fotoDataUrl() ? 'Cambiar foto' : 'Subir foto' }}</button>
                 @if (fotoDataUrl()) { <button (click)="fotoDataUrl.set(null)" class="ml-2 text-sm text-red-500">Quitar</button> }
-                <p class="text-xs text-slate-400 mt-1">JPG/PNG, se recorta a cuadrado.</p>
+                <p class="text-xs text-slate-400 mt-1">Foto del rostro del interno.</p>
               </div>
             </div>
 
@@ -136,25 +134,28 @@ import { ExpedienteComponent } from './expediente.component';
               </div>
             </div>
 
-            <!-- Captura de huella -->
+            <!-- Huella dactilar (imagen → código único) -->
             <div class="rounded-xl border-2 border-dashed p-4" [class]="captura() ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-slate-50'">
               <div class="flex items-center gap-4">
-                <div class="w-14 h-14 rounded-xl grid place-items-center shrink-0" [class]="captura() ? 'bg-emerald-100' : 'bg-white border border-slate-200'">
-                  <svg class="w-7 h-7" [class]="captura() ? 'text-emerald-600' : (capturando() ? 'text-[#4D8BF0] animate-pulse' : 'text-slate-400')" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-                    <path d="M12 4C7 4 3.5 7.5 3.5 12v4M12 7.5c-3 0-5 2-5 5v4.5M12 11c-1 0-1.5.8-1.5 2v5M20.5 12c0-4.5-3.5-8-8.5-8M16 12v3" />
-                  </svg>
+                <div class="w-16 h-16 rounded-xl overflow-hidden grid place-items-center shrink-0 bg-white border border-slate-200">
+                  @if (captura(); as cap) { <img [src]="cap.huellaImagen" class="w-full h-full object-contain" alt="huella" /> }
+                  @else {
+                    <svg class="w-8 h-8 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 4C7 4 3.5 7.5 3.5 12v4M12 7.5c-3 0-5 2-5 5v4.5M12 11c-1 0-1.5.8-1.5 2v5M20.5 12c0-4.5-3.5-8-8.5-8M16 12v3" /></svg>
+                  }
                 </div>
                 <div class="flex-1 min-w-0">
                   @if (captura(); as cap) {
-                    <div class="text-sm font-semibold text-emerald-700">Huella capturada ✓</div>
-                    <div class="text-xs text-slate-500">Calidad {{ cap.calidad }}% · {{ cap.simulado ? 'lector simulado' : 'lector real' }}</div>
+                    <div class="text-sm font-semibold text-emerald-700">Huella cargada ✓</div>
+                    <div class="text-xs text-slate-500 truncate">{{ cap.nombreArchivo }}</div>
+                    <div class="text-[10px] text-slate-400 font-mono truncate">código: {{ cap.huellaToken.slice(0, 28) }}…</div>
                   } @else {
-                    <div class="text-sm font-semibold text-slate-700">Datos biométricos</div>
-                    <div class="text-xs text-slate-500">{{ lectorEstado() }}</div>
+                    <div class="text-sm font-semibold text-slate-700">Huella dactilar</div>
+                    <div class="text-xs text-slate-500">Sube una imagen de huella; se convierte en un código único.</div>
                   }
                 </div>
-                <button (click)="capturarHuella()" [disabled]="capturando()" class="px-3 py-2 rounded-lg text-sm font-semibold shrink-0 disabled:opacity-60" [class]="captura() ? 'bg-white border border-slate-300 text-slate-600' : 'bg-[#0E1B2E] text-white'">
-                  {{ capturando() ? 'Capturando…' : (captura() ? 'Recapturar' : 'Conectar lector') }}
+                <input type="file" accept="image/*" (change)="onHuella($event)" hidden #huellaInput />
+                <button (click)="huellaInput.click()" class="px-3 py-2 rounded-lg text-sm font-semibold shrink-0" [class]="captura() ? 'bg-white border border-slate-300 text-slate-600' : 'bg-[#0E1B2E] text-white'">
+                  {{ captura() ? 'Cambiar' : 'Seleccionar imagen' }}
                 </button>
               </div>
             </div>
@@ -207,9 +208,7 @@ export class InternosComponent implements OnInit {
   celdaId = '';
   fotoDataUrl = signal<string | null>(null);
   captura = signal<CapturaHuella | null>(null);
-  capturando = signal(false);
   guardando = signal(false);
-  lectorEstado = signal('Presiona "Conectar lector" para capturar la huella.');
 
   // Expediente
   expedienteId = signal<string | null>(null);
@@ -237,13 +236,11 @@ export class InternosComponent implements OnInit {
     this.expedienteId.set(i.id);
   }
 
-  async abrirRegistro() {
+  abrirRegistro() {
     this.nombre = this.apellido = this.codigoUnico = this.celdaId = '';
     this.fotoDataUrl.set(null);
     this.captura.set(null);
     this.registroAbierto.set(true);
-    const est = await this.fp.estado();
-    this.lectorEstado.set(est ? `Lector: ${est.lector}` : 'Agente del lector no detectado (inicia agent-python).');
   }
 
   async onFoto(e: Event) {
@@ -252,20 +249,17 @@ export class InternosComponent implements OnInit {
     try {
       this.fotoDataUrl.set(await archivoAFotoDataUrl(file));
     } catch {
-      this.toast.error('No se pudo procesar la imagen.');
+      this.toast.error('No se pudo procesar la foto.');
     }
   }
 
-  async capturarHuella() {
-    this.capturando.set(true);
+  async onHuella(e: Event) {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
     try {
-      const cap = await this.fp.capturar();
-      this.captura.set(cap);
-      this.toast.exito(`Huella capturada (calidad ${cap.calidad}%).`);
+      this.captura.set(await this.fp.procesarImagen(file));
     } catch {
-      this.toast.error('No se pudo capturar. ¿Está corriendo el agente del lector (:5001)?');
-    } finally {
-      this.capturando.set(false);
+      this.toast.error('No se pudo procesar la imagen de huella.');
     }
   }
 
@@ -284,7 +278,8 @@ export class InternosComponent implements OnInit {
         celdaId: this.celdaId,
         foto: this.fotoDataUrl(),
         huellaToken: cap?.huellaToken,
-        huellaTemplate: cap?.huellaTemplate,
+        huellaHash: cap?.huellaHash,
+        huellaImagen: cap?.huellaImagen,
       })
       .subscribe({
         next: () => {

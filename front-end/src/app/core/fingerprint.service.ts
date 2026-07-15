@@ -1,26 +1,26 @@
-import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
-import { environment } from './environment';
+import { Injectable } from '@angular/core';
+import { dHashArchivo, redimensionarImagen, sha256Archivo } from './image.util';
 import { CapturaHuella } from './models';
 
-/** Puente con el agente local del lector de huellas (agent-python en :5001). */
+/**
+ * Procesa una imagen de huella dactilar (sin lector físico):
+ *  - calcula su código único e irrepetible (SHA-256 de los bytes),
+ *  - genera una versión reducida de la imagen para mostrar/guardar.
+ *
+ * El código coincide exactamente con el que produce el agente Python para
+ * la misma imagen, por lo que enrolamiento y marcación casan.
+ */
 @Injectable({ providedIn: 'root' })
 export class FingerprintService {
-  private http = inject(HttpClient);
-  private readonly agente = environment.agentUrl;
-
-  /** Consulta el estado del lector. Devuelve null si el agente no está corriendo. */
-  async estado(): Promise<{ conectado: boolean; lector: string; modo: string } | null> {
-    try {
-      return await firstValueFrom(this.http.get<any>(`${this.agente}/estado`));
-    } catch {
-      return null;
+  async procesarImagen(file: File): Promise<CapturaHuella> {
+    if (!file.type.startsWith('image/')) {
+      throw new Error('El archivo no es una imagen.');
     }
-  }
-
-  /** Solicita al lector la captura de una huella (enrolamiento). */
-  async capturar(): Promise<CapturaHuella> {
-    return firstValueFrom(this.http.post<CapturaHuella>(`${this.agente}/capturar`, {}));
+    const [huellaToken, huellaHash, huellaImagen] = await Promise.all([
+      sha256Archivo(file), // hash exacto de los bytes (igual que en Python)
+      dHashArchivo(file), // hash perceptual para similitud
+      redimensionarImagen(file, 420, 0.85), // versión para mostrar
+    ]);
+    return { huellaToken, huellaHash, huellaImagen, nombreArchivo: file.name };
   }
 }

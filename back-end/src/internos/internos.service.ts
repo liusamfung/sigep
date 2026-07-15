@@ -12,6 +12,10 @@ import { RegistrarHuellaDto } from './dto/registrar-huella.dto';
 
 /**
  * Gestión de Internos — EP001 (RF01–RF03, RF06–RF08) + búsqueda y expediente.
+ *
+ * La identidad biométrica se maneja así (sin lector físico):
+ *   huellaToken  = SHA-256 de la imagen de huella → código único e irrepetible.
+ *   huellaImagen = la imagen de la huella, para mostrarla en el expediente.
  */
 @Injectable()
 export class InternosService {
@@ -37,17 +41,16 @@ export class InternosService {
     }
     return this.prisma.preso.findMany({
       where,
-      omit: { huellaTemplate: true }, // dato biométrico pesado, no se expone
+      omit: { huellaImagen: true }, // la imagen es pesada; no se envía en el listado
       include: this.incluirUbicacion,
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  // Expediente completo: perfil + ubicación + historial de asistencias + alertas.
+  // Expediente completo: perfil + huella + ubicación + historial + alertas.
   async expediente(id: string) {
     const preso = await this.prisma.preso.findUnique({
       where: { id },
-      omit: { huellaTemplate: true },
       include: {
         celda: { include: { pabellon: true } },
         asistencias: { orderBy: { fechaHora: 'desc' }, take: 40 },
@@ -58,7 +61,58 @@ export class InternosService {
     return preso;
   }
 
-  // RF01 — registrar interno (con foto y biometría opcionales)
+  /**
+   * Identificación por SIMILITUD (RF08): compara el hash perceptual recibido
+   * contra el de los internos registrados y devuelve el más parecido si la
+   * diferencia (distancia de Hamming) está por debajo del umbral.
+   */
+  async identificar(huellaHash: string) {
+    const UMBRAL = 12; // de 64 bits: ≤12 se considera "misma/similar huella"
+    const candidatos = await this.prisma.preso.findMany({
+      where: { estado: EstadoPreso.ACTIVO, huellaHash: { not: null } },
+      select: {
+        id: true,
+        nombre: true,
+        apellido: true,
+        codigoUnico: true,
+        estado: true,
+        foto: true,
+        huellaHash: true,
+        celda: { select: { codigo: true, pabellon: { select: { nombre: true } } } },
+      },
+    });
+
+    let mejor: (typeof candidatos)[number] | null = null;
+    let mejorDistancia = Number.POSITIVE_INFINITY;
+    for (const c of candidatos) {
+      const d = this.distanciaHamming(huellaHash, c.huellaHash as string);
+      if (d < mejorDistancia) {
+        mejorDistancia = d;
+        mejor = c;
+      }
+    }
+
+    if (mejor && mejorDistancia <= UMBRAL) {
+      const { huellaHash: _omit, ...interno } = mejor;
+      return {
+        encontrado: true,
+        distancia: mejorDistancia,
+        similitud: Math.round((1 - mejorDistancia / 64) * 100),
+        interno,
+      };
+    }
+    return { encontrado: false, distancia: mejor ? mejorDistancia : null };
+  }
+
+  // Distancia de Hamming entre dos cadenas de bits ('0'/'1').
+  private distanciaHamming(a: string, b: string): number {
+    const n = Math.min(a.length, b.length);
+    let d = Math.abs(a.length - b.length);
+    for (let i = 0; i < n; i++) if (a[i] !== b[i]) d++;
+    return d;
+  }
+
+  // RF01 — registrar interno (con foto y huella opcionales)
   async crear(dto: CrearInternoDto) {
     await this.validarCelda(dto.celdaId);
     try {
@@ -69,10 +123,11 @@ export class InternosService {
           apellido: dto.apellido,
           celdaId: dto.celdaId,
           huellaToken: dto.huellaToken ?? null,
-          huellaTemplate: dto.huellaTemplate ?? null,
+          huellaHash: dto.huellaHash ?? null,
+          huellaImagen: dto.huellaImagen ?? null,
           foto: dto.foto ?? null,
         },
-        omit: { huellaTemplate: true },
+        omit: { huellaImagen: true },
         include: this.incluirUbicacion,
       });
     } catch (e) {
@@ -92,7 +147,7 @@ export class InternosService {
         celdaId: dto.celdaId,
         foto: dto.foto,
       },
-      omit: { huellaTemplate: true },
+      omit: { huellaImagen: true },
       include: this.incluirUbicacion,
     });
   }
@@ -103,7 +158,7 @@ export class InternosService {
     return this.prisma.preso.update({
       where: { id },
       data: { estado: EstadoPreso.INACTIVO },
-      omit: { huellaTemplate: true },
+      omit: { huellaImagen: true },
       include: this.incluirUbicacion,
     });
   }
@@ -113,12 +168,12 @@ export class InternosService {
     return this.prisma.preso.update({
       where: { id },
       data: { estado: EstadoPreso.ACTIVO },
-      omit: { huellaTemplate: true },
+      omit: { huellaImagen: true },
       include: this.incluirUbicacion,
     });
   }
 
-  // RF06/RF07 — asociar huella capturada
+  // RF06/RF07 — asociar la huella (código + imagen) capturada
   async registrarHuella(id: string, dto: RegistrarHuellaDto) {
     await this.buscar(id);
     try {
@@ -126,9 +181,10 @@ export class InternosService {
         where: { id },
         data: {
           huellaToken: dto.huellaToken,
-          huellaTemplate: dto.huellaTemplate ?? null,
+          huellaHash: dto.huellaHash ?? null,
+          huellaImagen: dto.huellaImagen ?? null,
         },
-        omit: { huellaTemplate: true },
+        omit: { huellaImagen: true },
         include: this.incluirUbicacion,
       });
     } catch (e) {
@@ -151,7 +207,7 @@ export class InternosService {
   private traducirError(e: unknown): Error {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
       return new ConflictException(
-        'Ya existe un interno con ese código único o token de huella.',
+        'Esa huella o ese código ya están registrados para otro interno.',
       );
     }
     return e as Error;

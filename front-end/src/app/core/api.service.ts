@@ -7,6 +7,7 @@ import {
   DashboardResumen,
   ExpedienteInterno,
   Horario,
+  IdentificacionResultado,
   Interno,
   Pabellon,
   PersonalItem,
@@ -33,6 +34,12 @@ export class ApiService {
   }
   expediente(id: string) {
     return this.http.get<ExpedienteInterno>(`${API}/internos/${id}`);
+  }
+  // Identificación por similitud de huella.
+  identificar(huellaHash: string) {
+    return this.http.post<IdentificacionResultado>(`${API}/internos/identificar`, {
+      huellaHash,
+    });
   }
   crearInterno(dto: Record<string, unknown>) {
     return this.http.post<Interno>(`${API}/internos`, dto);

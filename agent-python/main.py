@@ -1,52 +1,46 @@
 """
-SIGEP · Agente de Hardware (Puente local del lector de huellas)
-================================================================
+SIGEP · Agente del lector de huellas (SIMULADO por imagen)
+==========================================================
 
-Este agente corre en la MISMA máquina donde se conecta el lector USB de
-huellas y hace de puente entre el hardware y la aplicación web:
+No tenemos lector físico, así que hacemos la "finta" con IMÁGENES de huellas
+dactilares (descargadas de internet). Cada imagen se convierte en un
+CÓDIGO ÚNICO E IRREPETIBLE mediante SHA-256 de sus bytes. La misma imagen
+produce siempre el mismo código, igual que un lector real produciría siempre
+la misma plantilla para el mismo dedo.
 
-  1. ENROLAMIENTO (registro de internos):
-     Expone un servidor HTTP local en http://localhost:5001
-        POST /capturar  -> captura una huella y devuelve
-                           { huellaToken, huellaTemplate, calidad }
-        GET  /estado    -> estado del lector
-     El frontend Angular llama a /capturar al registrar un preso y guarda
-     los datos biométricos devueltos.
+Flujo de marcación (pase de lista):
 
-  2. MARCACIÓN (pase de lista):
-        python main.py --token <huellaToken>   -> envía una marcación al backend
-        python main.py --serve                 -> (por defecto) levanta el puente
+    Imagen de huella  ──►  SHA-256 (código único)  ──►  POST /asistencias/marcar
+                                                         El backend compara el
+                                                         código con la base de datos.
 
-╔══════════════════════════════════════════════════════════════════════╗
-║  PUNTO DE INTEGRACIÓN DEL SDK DEL LECTOR                              ║
-║  Cuando llegue tu lector (SecuGen, DigitalPersona, etc.), reemplaza   ║
-║  el cuerpo de `capturar_huella()` por las llamadas reales al SDK.     ║
-║  El resto del sistema (web + backend) NO necesita cambios.            ║
-╚══════════════════════════════════════════════════════════════════════╝
+El MISMO algoritmo (SHA-256 de los bytes del archivo) se usa en el navegador
+al registrar al interno, por lo que los códigos coinciden exactamente.
 
-Python 3.12 · Requisitos: pip install -r requirements.txt
+Uso:
+    python main.py                    # menú: elige una imagen de ./huellas/
+    python main.py --imagen ruta.png  # marca asistencia con esa imagen
+    python main.py --hash ruta.png    # solo muestra el código (para verificar)
+    python main.py --url http://localhost:3000
+
+Python 3.12+ · Requisitos: pip install -r requirements.txt
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
-import json
-import random
-import secrets
+import hashlib
 import sys
-import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 try:
     import requests
 except ImportError:  # pragma: no cover
     requests = None
 
-# Evitar UnicodeEncodeError al imprimir emojis en consolas Windows (cp1252).
+# UTF-8 en consolas Windows (evita errores al imprimir emojis).
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 except Exception:  # pragma: no cover
     pass
 
@@ -54,128 +48,50 @@ except Exception:  # pragma: no cover
 # --------------------------------------------------------------------------- #
 # Configuración
 # --------------------------------------------------------------------------- #
-DEFAULT_API_URL = "http://localhost:3000"   # Backend NestJS
+DEFAULT_API_URL = "http://localhost:3000"
 ENDPOINT_MARCAR = "/asistencias/marcar"
-AGENT_HOST = "127.0.0.1"
-AGENT_PORT = 5001                            # Puente local para el frontend
-LECTOR_ID = "LECTOR-CELDA-A101"
+LECTOR_ID = "LECTOR-SIMULADO-01"
+CARPETA_HUELLAS = Path(__file__).parent / "huellas"
+EXTENSIONES = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"}
 TIMEOUT = 5
 
 
 # --------------------------------------------------------------------------- #
-#  ⇩⇩⇩  INTEGRACIÓN DEL SDK DEL LECTOR — reemplazar cuando llegue el hardware
+# Núcleo: imagen de huella → código único
 # --------------------------------------------------------------------------- #
-def capturar_huella() -> dict:
-    """
-    Captura una huella del lector y devuelve sus datos biométricos.
-
-    ► Con hardware real:
-        1. Inicializa el dispositivo (SDK del fabricante).
-        2. Espera a que el usuario coloque el dedo y captura la imagen.
-        3. Extrae la PLANTILLA biométrica (bytes) y calcula su calidad.
-        4. Codifica la plantilla en base64 y genera/deriva un token único.
-        5. Devuelve el diccionario con las mismas claves de abajo.
-
-    Debe devolver: {huellaToken, huellaTemplate (base64), calidad, simulado}
-    """
-    # ─────────── SIMULACIÓN (mientras no está conectado el lector) ───────────
-    time.sleep(1.2)  # latencia simulada del escaneo dactilar
-    token = "hst_" + secrets.token_hex(16)
-    template = base64.b64encode(secrets.token_bytes(256)).decode("ascii")
-    calidad = random.randint(82, 99)
-    return {
-        "huellaToken": token,
-        "huellaTemplate": template,
-        "calidad": calidad,
-        "simulado": True,
-    }
+def codigo_de_huella(ruta: Path) -> str:
+    """Convierte una imagen de huella en un código único e irrepetible (SHA-256)."""
+    return hashlib.sha256(ruta.read_bytes()).hexdigest()
 
 
-def estado_lector() -> dict:
-    """Estado del lector para que el frontend lo muestre."""
-    # Con hardware real: consultar si el dispositivo está presente/inicializado.
-    return {
-        "conectado": True,
-        "lector": "Simulado (sin hardware conectado)",
-        "modo": "simulado",
-    }
+def listar_imagenes() -> list[Path]:
+    if not CARPETA_HUELLAS.exists():
+        return []
+    return sorted(
+        p for p in CARPETA_HUELLAS.iterdir() if p.suffix.lower() in EXTENSIONES
+    )
 
 
 # --------------------------------------------------------------------------- #
-# Servidor HTTP local (puente para el frontend)
+# Envío de marcación al backend
 # --------------------------------------------------------------------------- #
-class AgenteHandler(BaseHTTPRequestHandler):
-    def _cors(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-
-    def _responder(self, code: int, payload: dict) -> None:
-        body = json.dumps(payload).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self._cors()
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_OPTIONS(self) -> None:  # preflight CORS
-        self.send_response(204)
-        self._cors()
-        self.end_headers()
-
-    def do_GET(self) -> None:
-        if self.path.rstrip("/") == "/estado":
-            self._responder(200, estado_lector())
-        else:
-            self._responder(404, {"error": "Ruta no encontrada"})
-
-    def do_POST(self) -> None:
-        if self.path.rstrip("/") == "/capturar":
-            print("  🔎 Capturando huella en el lector...", flush=True)
-            try:
-                huella = capturar_huella()
-                print(f"  ✅ Huella capturada (calidad {huella['calidad']}%).", flush=True)
-                self._responder(200, huella)
-            except Exception as exc:  # pragma: no cover
-                self._responder(500, {"error": str(exc)})
-        else:
-            self._responder(404, {"error": "Ruta no encontrada"})
-
-    def log_message(self, *_args) -> None:  # silenciar el log por petición
-        return
-
-
-def servir() -> None:
-    servidor = ThreadingHTTPServer((AGENT_HOST, AGENT_PORT), AgenteHandler)
-    print("=" * 60)
-    print(" SIGEP · Agente del lector de huellas (puente local)".center(60))
-    print("=" * 60)
-    print(f" Escuchando en   http://{AGENT_HOST}:{AGENT_PORT}")
-    print(f" Enrolamiento    POST /capturar")
-    print(f" Estado lector   GET  /estado")
-    print(f" Lector          {estado_lector()['lector']}")
-    print(" (Ctrl+C para detener)")
-    print("=" * 60)
-    try:
-        servidor.serve_forever()
-    except KeyboardInterrupt:
-        print("\nAgente detenido.")
-        servidor.shutdown()
-
-
-# --------------------------------------------------------------------------- #
-# Envío de marcación al backend (modo CLI / pase de lista)
-# --------------------------------------------------------------------------- #
-def enviar_marcacion(api_url: str, huella_token: str) -> bool:
+def enviar_marcacion(api_url: str, ruta: Path) -> bool:
     if requests is None:
         print("[ERROR] Falta 'requests'. Ejecuta: pip install -r requirements.txt")
         return False
+    if not ruta.exists():
+        print(f"  ❌ No existe el archivo: {ruta}")
+        return False
+
+    codigo = codigo_de_huella(ruta)
+    print(f"  🖼️  Huella: {ruta.name}")
+    print(f"  🔑 Código único (SHA-256): {codigo[:32]}…")
+
     url = f"{api_url.rstrip('/')}{ENDPOINT_MARCAR}"
-    payload = {"huellaToken": huella_token, "lectorId": LECTOR_ID}
-    print("  🔎 Enviando marcación al backend...", flush=True)
     try:
-        resp = requests.post(url, json=payload, timeout=TIMEOUT)
+        resp = requests.post(
+            url, json={"huellaToken": codigo, "lectorId": LECTOR_ID}, timeout=TIMEOUT
+        )
     except requests.exceptions.ConnectionError:
         print(f"  ❌ No se pudo conectar con el backend en {api_url}. ¿Está corriendo?")
         return False
@@ -187,35 +103,85 @@ def enviar_marcacion(api_url: str, huella_token: str) -> bool:
         data = resp.json()
         print(f"  ✅ Marcación aceptada · {data.get('movimiento', 'REGISTRADO')}")
         return True
-    try:
-        detalle = resp.json().get("message", "")
-    except ValueError:
-        detalle = resp.text
-    print(f"  ⚠️  Rechazada (HTTP {resp.status_code}): {detalle}")
+
+    if resp.status_code == 404:
+        print("  ⚠️  Esta huella no está registrada para ningún interno.")
+    else:
+        try:
+            detalle = resp.json().get("message", "")
+        except ValueError:
+            detalle = resp.text
+        print(f"  ⚠️  Rechazada (HTTP {resp.status_code}): {detalle}")
     return False
+
+
+# --------------------------------------------------------------------------- #
+# Modo interactivo
+# --------------------------------------------------------------------------- #
+def modo_interactivo(api_url: str) -> None:
+    print("=" * 62)
+    print(" SIGEP · Lector de huellas (simulado por imagen)".center(62))
+    print("=" * 62)
+    print(f" Backend: {api_url}")
+    print(f" Carpeta de huellas: {CARPETA_HUELLAS}")
+    print("=" * 62)
+
+    while True:
+        imagenes = listar_imagenes()
+        print("\nHuellas disponibles en la carpeta 'huellas/':")
+        if imagenes:
+            for i, p in enumerate(imagenes, 1):
+                print(f"  {i:>2}. {p.name}")
+        else:
+            print("  (vacío — coloca imágenes .png/.jpg de huellas en esa carpeta)")
+        print("   r. Escribir la ruta de una imagen manualmente")
+        print("   q. Salir")
+
+        opcion = input("\n👉 Selección: ").strip().lower()
+        if opcion in ("q", "salir", ""):
+            print("Lector apagado. Hasta luego.")
+            return
+        if opcion == "r":
+            ruta = input("   Ruta de la imagen: ").strip().strip('"')
+            print()
+            enviar_marcacion(api_url, Path(ruta))
+            continue
+        if opcion.isdigit() and 1 <= int(opcion) <= len(imagenes):
+            print()
+            enviar_marcacion(api_url, imagenes[int(opcion) - 1])
+        else:
+            print("  ⚠️  Opción no válida.")
 
 
 # --------------------------------------------------------------------------- #
 # Entrada principal
 # --------------------------------------------------------------------------- #
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Agente del lector de huellas SIGEP")
-    parser.add_argument("--serve", action="store_true",
-                        help="Levanta el puente HTTP para el frontend (por defecto)")
+    parser = argparse.ArgumentParser(
+        description="Agente del lector de huellas SIGEP (simulado por imagen)"
+    )
     parser.add_argument("--url", default=DEFAULT_API_URL, help="URL del backend NestJS")
-    parser.add_argument("--token", help="Envía una marcación con este huellaToken y termina")
+    parser.add_argument("--imagen", help="Marca asistencia con esta imagen y termina")
+    parser.add_argument(
+        "--hash", dest="hash_only", help="Solo imprime el código SHA-256 de la imagen"
+    )
     args = parser.parse_args()
 
-    if args.token:
-        ok = enviar_marcacion(args.url, args.token)
+    if args.hash_only:
+        ruta = Path(args.hash_only)
+        if not ruta.exists():
+            print(f"No existe: {ruta}")
+            sys.exit(1)
+        print(codigo_de_huella(ruta))
+        return
+    if args.imagen:
+        ok = enviar_marcacion(args.url, Path(args.imagen))
         sys.exit(0 if ok else 1)
-
-    # Por defecto: levantar el puente de captura.
-    servir()
+    modo_interactivo(args.url)
 
 
 if __name__ == "__main__":
     try:
         main()
     except (KeyboardInterrupt, EOFError):
-        print("\nAgente interrumpido.")
+        print("\nInterrumpido.")

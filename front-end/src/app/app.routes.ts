@@ -25,6 +25,11 @@ export const routes: Routes = [
           import('./pages/internos.component').then((m) => m.InternosComponent),
       },
       {
+        path: 'verificacion',
+        loadComponent: () =>
+          import('./pages/verificacion.component').then((m) => m.VerificacionComponent),
+      },
+      {
         path: 'pabellones',
         canActivate: [authGuard],
         data: { roles: GESTION_INTERNOS },
