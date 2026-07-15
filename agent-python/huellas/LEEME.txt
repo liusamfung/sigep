@@ -1,0 +1,22 @@
+CARPETA DE HUELLAS (simulación)
+================================
+
+Aquí van las IMÁGENES de huellas dactilares descargadas de internet
+(.png, .jpg, .jpeg, .bmp, .webp).
+
+Cómo funciona la "finta" (sin lector físico):
+
+  1. Al REGISTRAR un interno en el sistema web, eliges una de estas imágenes.
+     El navegador calcula su código único (SHA-256) y lo guarda con el interno.
+
+  2. Para MARCAR ASISTENCIA, ejecutas el agente:
+         python main.py
+     eliges la MISMA imagen, y el agente calcula el mismo código y lo envía
+     al backend, que lo compara con la base de datos y registra la marcación.
+
+Regla de oro: usa exactamente el MISMO archivo de imagen para registrar y
+para marcar (el código depende de los bytes del archivo). Si copias la imagen,
+la copia sirve igual porque tiene los mismos bytes.
+
+Sugerencia: guarda una imagen distinta por interno (huella-juan.png,
+huella-carlos.png, etc.) para no confundirlas.

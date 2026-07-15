@@ -4,14 +4,18 @@ datasource db {
 
 generator client {
   provider = "prisma-client-js"
-   previewFeatures = ["driverAdapters"]
 }
 
+// ══════════════════════════════════════════════════════════════
+//  INFRAESTRUCTURA FÍSICA DEL PENAL
+// ══════════════════════════════════════════════════════════════
+
 model Pabellon {
-  id        String   @id @default(uuid())
-  nombre    String   @unique
-  celdas    Celda[]
-  createdAt DateTime @default(now())
+  id           String              @id @default(uuid())
+  nombre       String              @unique
+  celdas       Celda[]
+  asignaciones AsignacionGuardia[]
+  createdAt    DateTime            @default(now())
 }
 
 model Celda {
@@ -22,26 +26,107 @@ model Celda {
   presos     Preso[]
 }
 
+// ══════════════════════════════════════════════════════════════
+//  GESTIÓN DE INTERNOS  (EP001 · RF01–RF03, RF06–RF08)
+// ══════════════════════════════════════════════════════════════
+
 model Preso {
   id          String       @id @default(uuid())
-  codigoUnico String       @unique // Código o DNI del interno
+  codigoUnico String       @unique // DNI / código interno (RF01)
   nombre      String
   apellido    String
-  estado      EstadoPreso  @default(ACTIVO) // Para la baja lógica (RF03)
-  huellaToken String?      @unique // ID único de huella simulado (RF07)
+  estado      EstadoPreso  @default(ACTIVO) // Baja lógica (RF03)
+  huellaToken String?      @unique // Código exacto: SHA-256 de la imagen de huella (RF07/RF08)
+  huellaHash  String? // Hash perceptual (dHash 64 bits) para comparación por similitud
+  huellaImagen String?     @db.Text // Imagen de la huella dactilar (data URL base64)
+  foto        String?      @db.Text // Fotografía del rostro del interno (data URL base64)
   celdaId     String
   celda       Celda        @relation(fields: [celdaId], references: [id])
   asistencias Asistencia[]
+  alertas     Alerta[]
   createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 }
 
-model Asistencia {
-  id        String           @id @default(uuid())
-  presoId   String
-  preso     Preso            @relation(fields: [presoId], references: [id], onDelete: Cascade)
-  fechaHora DateTime         @default(now())
-  estado    EstadoAsistencia @default(PRESENTE)
+// ══════════════════════════════════════════════════════════════
+//  PERSONAL DE SEGURIDAD  (EP004 · RF04–RF05)
+// ══════════════════════════════════════════════════════════════
+
+model Personal {
+  id           String              @id @default(uuid())
+  codigo       String              @unique // Código de empleado
+  nombre       String
+  apellido     String
+  cargo        RolPersonal         @default(GUARDIA) // RF04
+  usuario      String              @unique // Credencial de acceso
+  passwordHash String // Credencial de acceso (hash)
+  estado       EstadoPersonal      @default(ACTIVO)
+  asignaciones AsignacionGuardia[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
 }
+
+// Asignación de guardias a pabellones por turno (RF05)
+model AsignacionGuardia {
+  id         String   @id @default(uuid())
+  personalId String
+  personal   Personal @relation(fields: [personalId], references: [id], onDelete: Cascade)
+  pabellonId String
+  pabellon   Pabellon @relation(fields: [pabellonId], references: [id], onDelete: Cascade)
+  turno      Turno    @default(MANANA)
+  createdAt  DateTime @default(now())
+
+  @@unique([personalId, pabellonId, turno])
+}
+
+// ══════════════════════════════════════════════════════════════
+//  CONTROL DE ASISTENCIA  (EP002 · RF10–RF12)
+// ══════════════════════════════════════════════════════════════
+
+// Horarios de pase de lista configurables (RF10)
+model Horario {
+  id         String   @id @default(uuid())
+  nombre     String // Ej: "Pase de lista matutino"
+  horaInicio String // Formato "HH:MM"
+  horaFin    String // Formato "HH:MM"
+  activo     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// Bitácora inmutable de marcaciones (RF11 / RF12)
+model Asistencia {
+  id             String           @id @default(uuid())
+  presoId        String
+  preso          Preso            @relation(fields: [presoId], references: [id], onDelete: Cascade)
+  fechaHora      DateTime         @default(now())
+  estado         EstadoAsistencia @default(PRESENTE)
+  tipoMovimiento TipoMovimiento? // ENTRADA / SALIDA (calculado por paridad)
+  lectorId       String? // Identificador físico del lector
+
+  @@index([presoId, fechaHora])
+}
+
+// ══════════════════════════════════════════════════════════════
+//  ALERTAS Y NOTIFICACIONES  (EP002/EP003 · RF18)
+// ══════════════════════════════════════════════════════════════
+
+model Alerta {
+  id        String      @id @default(uuid())
+  tipo      TipoAlerta  @default(AUSENCIA)
+  nivel     NivelAlerta @default(ADVERTENCIA)
+  mensaje   String
+  presoId   String?
+  preso     Preso?      @relation(fields: [presoId], references: [id], onDelete: SetNull)
+  leida     Boolean     @default(false)
+  fechaHora DateTime    @default(now())
+
+  @@index([leida, fechaHora])
+}
+
+// ══════════════════════════════════════════════════════════════
+//  ENUMERACIONES
+// ══════════════════════════════════════════════════════════════
 
 enum EstadoPreso {
   ACTIVO
@@ -52,4 +137,41 @@ enum EstadoAsistencia {
   PRESENTE
   AUSENTE
   FUGA
+}
+
+enum TipoMovimiento {
+  ENTRADA
+  SALIDA
+}
+
+enum RolPersonal {
+  DIRECTOR
+  JEFE_SEGURIDAD
+  SUPERVISOR
+  GUARDIA
+  ADMINISTRATIVO
+  TECNOLOGIA
+}
+
+enum EstadoPersonal {
+  ACTIVO
+  INACTIVO
+}
+
+enum Turno {
+  MANANA
+  TARDE
+  NOCHE
+}
+
+enum TipoAlerta {
+  AUSENCIA
+  FUGA
+  SISTEMA
+}
+
+enum NivelAlerta {
+  INFO
+  ADVERTENCIA
+  CRITICA
 }

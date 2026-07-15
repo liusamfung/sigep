@@ -3,10 +3,16 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service'; // Asegurar que apunte a tu PrismaService modular
+import { PrismaService } from '../prisma/prisma.service';
 import { AsistenciaGateway } from './asistencia.gateway';
 import { RegistrarAsistenciaDto } from './dto/registrar-asistencia.dto';
-import { EstadoPreso } from '@prisma/client';
+import {
+  EstadoAsistencia,
+  EstadoPreso,
+  NivelAlerta,
+  TipoAlerta,
+  TipoMovimiento,
+} from '@prisma/client';
 
 @Injectable()
 export class AsistenciaService {
@@ -15,30 +21,8 @@ export class AsistenciaService {
     private readonly asistenciaGateway: AsistenciaGateway,
   ) {}
 
-  async registrarMarcacion(dto: RegistrarAsistenciaDto) {
-    // 1. Validar existencia y estado del prisionero
-    const preso = await this.prisma.preso.findUnique({
-      where: { huellaToken: dto.huellaToken },
-      include: {
-        celda: {
-          include: { pabellon: true },
-        },
-      },
-    });
-
-    if (!preso) {
-      throw new NotFoundException(
-        'Identidad biométrica no registrada en el sistema.',
-      );
-    }
-
-    if (preso.estado !== EstadoPreso.ACTIVO) {
-      throw new BadRequestException(
-        'El prisionero no se encuentra en estado ACTIVO.',
-      );
-    }
-
-    // 2. Definir rango de tiempo del día actual en UTC para el conteo (Horario de Perú -5)
+  // Rango [00:00, 23:59:59] del día actual (para el conteo diario).
+  private rangoHoy() {
     const ahora = new Date();
     const inicioDia = new Date(
       ahora.getFullYear(),
@@ -56,35 +40,59 @@ export class AsistenciaService {
       59,
       59,
     );
+    return { ahora, inicioDia, finDia };
+  }
 
-    // 3. Contar marcaciones previas hoy para determinar paridad (Entrada/Salida)
+  // RF08/RF09/RF11 — validar huella y registrar la marcación biométrica.
+  async registrarMarcacion(dto: RegistrarAsistenciaDto) {
+    // 1. Validar existencia y estado del interno.
+    const preso = await this.prisma.preso.findUnique({
+      where: { huellaToken: dto.huellaToken },
+      include: { celda: { include: { pabellon: true } } },
+    });
+
+    if (!preso) {
+      throw new NotFoundException(
+        'Identidad biométrica no registrada en el sistema.',
+      );
+    }
+
+    if (preso.estado !== EstadoPreso.ACTIVO) {
+      throw new BadRequestException(
+        'El interno no se encuentra en estado ACTIVO.',
+      );
+    }
+
+    // 2. Conteo de marcaciones de hoy para determinar la paridad (Entrada/Salida).
+    const { ahora, inicioDia, finDia } = this.rangoHoy();
     const conteoAsistenciasHoy = await this.prisma.asistencia.count({
       where: {
         presoId: preso.id,
-        fechaHora: {
-          gte: inicioDia,
-          lte: finDia,
-        },
+        fechaHora: { gte: inicioDia, lte: finDia },
       },
     });
 
-    // Si el conteo es par (0, 2, 4...), la nueva marcación significa que SALE de la celda.
-    // Si es impar (1, 3, 5...), significa que REGRESA (Entra) a su celda.
+    // Par (0, 2, 4...) => SALE de la celda. Impar (1, 3, 5...) => REGRESA (Entra).
     const esRegreso = conteoAsistenciasHoy % 2 !== 0;
+    const tipoMovimiento = esRegreso
+      ? TipoMovimiento.ENTRADA
+      : TipoMovimiento.SALIDA;
 
-    // 4. Persistir registro de bitácora inmutable
+    // 3. Persistir la marcación en la bitácora inmutable.
     const nuevaAsistencia = await this.prisma.asistencia.create({
       data: {
         presoId: preso.id,
         fechaHora: ahora,
-        // Asumiendo que manejas el estado en el esquema, o se computa para la interfaz
+        estado: EstadoAsistencia.PRESENTE,
+        tipoMovimiento,
+        lectorId: dto.lectorId,
       },
     });
 
     const payloadEvento = {
       asistenciaId: nuevaAsistencia.id,
       fechaHora: nuevaAsistencia.fechaHora,
-      tipoMovimiento: esRegreso ? 'ENTRADA' : 'SALIDA',
+      tipoMovimiento,
       lectorId: dto.lectorId,
       preso: {
         id: preso.id,
@@ -97,11 +105,8 @@ export class AsistenciaService {
       },
     };
 
-    // 5. Despachar eventos a través de WebSockets para Angular
-    // Emisión global para el lateral de "última marcación"
+    // 4. Difundir por WebSockets hacia el dashboard de Angular.
     this.asistenciaGateway.emitirNuevaMarcacion(payloadEvento);
-
-    // Emisión estructural para actualizar los contadores por pabellón del dashboard
     this.asistenciaGateway.emitirCambioEstadoPabellon({
       pabellonId: preso.celda.pabellonId,
       presoId: preso.id,
@@ -112,6 +117,64 @@ export class AsistenciaService {
       status: 'Procesado',
       movimiento: esRegreso ? 'ENTRADA_REGISTRADA' : 'SALIDA_REGISTRADA',
       timestamp: nuevaAsistencia.fechaHora,
+    };
+  }
+
+  /**
+   * RF12 — Pase de lista: marca como AUSENTE a los internos activos que no
+   * registraron ninguna huella hoy y genera una alerta por cada ausencia (RF18).
+   */
+  async ejecutarPaseDeLista() {
+    const { ahora, inicioDia, finDia } = this.rangoHoy();
+
+    const activos = await this.prisma.preso.findMany({
+      where: { estado: EstadoPreso.ACTIVO },
+      include: { celda: { include: { pabellon: true } } },
+    });
+
+    // Presos que sí marcaron hoy (una sola consulta, sin N+1).
+    const conteos = await this.prisma.asistencia.groupBy({
+      by: ['presoId'],
+      where: { fechaHora: { gte: inicioDia, lte: finDia } },
+      _count: { _all: true },
+    });
+    const conMarcacion = new Set(conteos.map((c) => c.presoId));
+
+    const ausentes = activos.filter((p) => !conMarcacion.has(p.id));
+
+    const detalle: { presoId: string; interno: string; celda: string }[] = [];
+    for (const preso of ausentes) {
+      await this.prisma.asistencia.create({
+        data: {
+          presoId: preso.id,
+          fechaHora: ahora,
+          estado: EstadoAsistencia.AUSENTE,
+        },
+      });
+
+      const alerta = await this.prisma.alerta.create({
+        data: {
+          tipo: TipoAlerta.AUSENCIA,
+          nivel: NivelAlerta.CRITICA,
+          mensaje: `Ausencia detectada en pase de lista: ${preso.nombre} ${preso.apellido} (celda ${preso.celda.codigo}).`,
+          presoId: preso.id,
+        },
+      });
+      this.asistenciaGateway.emitirAlerta(alerta);
+
+      detalle.push({
+        presoId: preso.id,
+        interno: `${preso.nombre} ${preso.apellido}`,
+        celda: preso.celda.codigo,
+      });
+    }
+
+    return {
+      totalActivos: activos.length,
+      presentes: activos.length - ausentes.length,
+      ausentes: ausentes.length,
+      detalle,
+      ejecutadoEn: ahora,
     };
   }
 }
